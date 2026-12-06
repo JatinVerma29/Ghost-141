@@ -1,6 +1,8 @@
-# Ghost-141
+# ?? GHOST-141
 
-### AI-Powered Personal Desktop Assistant
+### AI-Powered Autonomous Desktop Assistant
+
+> Your voice. Your command. Your assistant.
 
 Developed by Jatin Verma.
 
