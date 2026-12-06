@@ -15,6 +15,11 @@ FACES_DB  = os.path.expanduser("~/.ghost141/faces/db.json")
 class FaceController:
     def __init__(self, settings, speaker, memory):
         self.settings  = settings
+        self.faces_dir = os.fspath(getattr(
+            settings, "faces_dir",
+            os.path.expanduser("~/.ghost141/faces")
+        ))
+        self.faces_db = os.path.join(self.faces_dir, "db.json")
         self.sp        = speaker
         self.memory    = memory
         self.running   = False
@@ -41,11 +46,11 @@ class FaceController:
     def _load_known_faces(self):
         if not self._available:
             return
-        os.makedirs(FACES_DIR, exist_ok=True)
-        if not os.path.exists(FACES_DB):
+        os.makedirs(self.faces_dir, exist_ok=True)
+        if not os.path.exists(self.faces_db):
             return
         try:
-            with open(FACES_DB) as f:
+            with open(self.faces_db) as f:
                 db = json.load(f)
             for name, enc_list in db.items():
                 self._known_names.append(name)
@@ -56,48 +61,109 @@ class FaceController:
 
     def register_face(self, name: str, num_samples: int = 8):
         if not self._available:
-            print("[FACE] face_recognition not installed."); return False
+            print("[FACE] Face recognition unavailable.")
+            return False
+
+        if not name.strip() or num_samples < 2:
+            return False
+
         cv2 = self._cv2
-        fr  = self._fr
+        fr = self._fr
+        address = getattr(self.settings, "preferred_address", "sir")
+
         print(f"[FACE] Registering face for: {name}")
-        self.sp.say(f"I will capture your face now. Please look at the camera, sir.")
+        print("[FACE] Please ensure only your face is visible.")
+
+        if self.sp:
+            self.sp.say(f"Please look at the camera, {address}.")
+
         cap = cv2.VideoCapture(0)
-        if not cap.isOpened():
-            print("[FACE] Cannot open webcam."); return False
         encodings = []
-        attempts  = 0
-        while len(encodings) < num_samples and attempts < 80:
-            ret, frame = cap.read()
-            if not ret:
-                attempts += 1; continue
-            rgb  = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            locs = fr.face_locations(rgb, model="hog")
-            encs = fr.face_encodings(rgb, locs)
-            if encs:
-                encodings.append(encs[0].tolist())
-                print(f"[FACE] Sample {len(encodings)}/{num_samples} captured.")
-                time.sleep(0.3)
-            attempts += 1
-            cv2.waitKey(100)
-        cap.release()
-        cv2.destroyAllWindows()
-        if len(encodings) < 2:
-            print("[FACE] Not enough samples."); return False
-        avg_enc = np.mean([np.array(e) for e in encodings], axis=0).tolist()
-        os.makedirs(FACES_DIR, exist_ok=True)
+        attempts = 0
+
+        try:
+            if not cap.isOpened():
+                print("[FACE] Cannot open webcam.")
+                return False
+
+            while len(encodings) < num_samples and attempts < 80:
+                attempts += 1
+                ret, frame = cap.read()
+
+                if not ret:
+                    time.sleep(0.1)
+                    continue
+
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                locs = fr.face_locations(rgb, model="hog")
+
+                if len(locs) != 1:
+                    time.sleep(0.2)
+                    continue
+
+                encs = fr.face_encodings(rgb, locs)
+
+                if len(encs) == 1:
+                    if encodings:
+                        distance = np.linalg.norm(
+                            encs[0] - np.array(encodings[0])
+                        )
+                        if distance >= 0.48:
+                            continue
+
+                    encodings.append(encs[0].tolist())
+                    print(f"[FACE] Sample {len(encodings)}/{num_samples}")
+                    time.sleep(0.3)
+
+        except Exception:
+            print("[FACE] Camera registration failed.")
+            return False
+
+        finally:
+            cap.release()
+            cv2.destroyAllWindows()
+
+        if len(encodings) < num_samples:
+            print("[FACE] Not enough valid samples.")
+            return False
+
+        avg_enc = np.mean(encodings, axis=0).tolist()
+
+        os.makedirs(self.faces_dir, exist_ok=True)
         db = {}
-        if os.path.exists(FACES_DB):
-            with open(FACES_DB) as f:
-                db = json.load(f)
-        db[name] = avg_enc
-        with open(FACES_DB, "w") as f:
-            json.dump(db, f)
-        if name not in self._known_names:
+
+        try:
+            if os.path.exists(self.faces_db):
+                with open(self.faces_db, encoding="utf-8") as f:
+                    db = json.load(f)
+
+            db[name] = avg_enc
+
+            temporary = self.faces_db + ".tmp"
+
+            with open(temporary, "w", encoding="utf-8") as f:
+                json.dump(db, f)
+
+            os.replace(temporary, self.faces_db)
+
+        except Exception:
+            print("[FACE] Unable to save face data.")
+            return False
+
+        if name in self._known_names:
+            index = self._known_names.index(name)
+            self._known_encodings[index] = np.array(avg_enc)
+        else:
             self._known_names.append(name)
             self._known_encodings.append(np.array(avg_enc))
+
         print(f"[FACE] Registered: {name}")
-        self.sp.say(f"Face registered successfully for {name}. I will recognise you from now on, sir.")
+
+        if self.sp:
+            self.sp.say(f"Face registered successfully, {address}.")
+
         return True
+
 
     def recognize_once(self, timeout: int = 8):
         """
@@ -135,54 +201,11 @@ class FaceController:
         return found_name
 
     def greet_on_startup(self, brain=None):
-        """
-        SECURITY LOGIC:
-        - Face seen + matched  → Full profile unlocked, greet by name
-        - Face seen + unknown  → Guest mode, warn unknown user
-        - No face detected     → Guest mode, generic greeting
-        """
-        if not self._available:
-            def _generic():
-                time.sleep(2)
-                if brain: brain.set_guest_mode()
-                self.sp.say("Ghost-141 online. Identity not verified. Running in guest mode, sir.")
-            threading.Thread(target=_generic, daemon=True).start()
-            return
 
-        def _task():
-            time.sleep(2)
-            if self.greeted:
-                return
+        # Legacy face-based login is intentionally disabled.
+        # Authentication is handled by the local PIN login.
 
-            print("[FACE] Scanning for known face...")
-            name = self.recognize_once(timeout=7)
-
-            hour = time.localtime().tm_hour
-            if   hour < 12: tod = "Good morning"
-            elif hour < 17: tod = "Good afternoon"
-            else:           tod = "Good evening"
-
-            self.greeted = True
-
-            if name:
-                # ── OWNER RECOGNISED ────────────────────────────────────────
-                self.memory.store("user_name", name, silent=True)
-                if brain:
-                    brain.face_confirmed = True
-                    brain.set_owner_mode(name)
-                self.sp.say(f"{tod}, {name}. Identity confirmed. Ghost-141 fully operational.")
-                print(f"[FACE] OWNER: {name} — Full access granted.")
-            else:
-                # ── GUEST / UNKNOWN ──────────────────────────────────────────
-                if brain:
-                    brain.set_guest_mode()
-                self.sp.say(
-                    f"{tod}. Identity not recognised. Running in guest mode. "
-                    f"Personal data is protected. Please look at the camera and say 'verify my identity' to authenticate."
-                )
-                print("[FACE] GUEST MODE — No face matched. Personal data locked.")
-
-        threading.Thread(target=_task, daemon=True).start()
+        print("[FACE] Automatic face-based unlock disabled.")
 
     def stop(self):
         self.running = False
@@ -194,3 +217,4 @@ class FaceController:
     @property
     def known_faces(self):
         return list(self._known_names)
+

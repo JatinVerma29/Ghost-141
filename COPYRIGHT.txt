@@ -1,0 +1,12 @@
+﻿GHOST-141
+Copyright (c) 2026 Jatin Verma.
+All rights reserved.
+
+Developed by Jatin Verma, India.
+
+Third-party libraries, AI models, APIs and services
+remain subject to their respective licenses and terms.
+
+This notice does not grant permission to copy, modify,
+redistribute or commercially exploit proprietary
+Ghost-141 source code.

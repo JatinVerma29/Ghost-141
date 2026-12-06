@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *.pyo
@@ -36,3 +36,35 @@ known_faces/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+voice_diagnostic*.wav
+
+speaker_signature.npy
+
+*.backup
+
+Ghost141_Phase8_Final_Upgrade.py
+
+# Ghost-141 local environment
+.env.*
+!.env.example
+# Python generated files
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# Private user data
+profile.json
+/faces/
+/outputs/
+credentials.json
+token.json
+*.sqlite
+*.sqlite3
+# Diagnostics and backups
+*.bak
+*.zip
+# Build artifacts
+build/
+dist/
+*.egg-info/
+# Operating system files

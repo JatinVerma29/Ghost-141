@@ -29,3 +29,6 @@ lxml>=4.9.0
 #
 # Windows install:
 #   pip install cmake dlib face-recognition opencv-python
+yt-dlp==2026.12.6
+
+PySide6>=6.8,<7

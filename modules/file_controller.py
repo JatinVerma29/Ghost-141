@@ -10,6 +10,7 @@ import platform
 
 class FileController:
     def __init__(self, settings):
+        self._output_directory = settings.outputs_dir
         self.settings = settings
         self.os = platform.system()
 
@@ -31,11 +32,25 @@ class FileController:
             return [f"Error: {e}"]
 
     def create(self, path: str, content: str = ""):
-        path = os.path.expanduser(path)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(content)
-        print(f"[FILE] Created: {path}")
+        from pathlib import Path
+
+        destination = Path(path).expanduser()
+
+        if not destination.is_absolute():
+            destination = Path(self._output_directory) / destination
+
+        destination = destination.resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+
+        content = str(content)
+        with destination.open("x", encoding="utf-8") as handle:
+            handle.write(content)
+
+        if destination.read_text(encoding="utf-8") != content:
+            raise IOError("File verification failed.")
+
+        print(f"[FILE] Created: {destination}")
+        return str(destination)
 
     def read(self, path: str) -> str:
         path = os.path.expanduser(path)

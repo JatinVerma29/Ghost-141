@@ -43,10 +43,11 @@ class Speaker:
         self.settings      = settings
         self.q             = queue.Queue()
         self._stopped      = False
+        self._cancel_audio = threading.Event()
         self._engine       = None
         self._use_edge     = False
         self._voice_en     = getattr(settings, "edge_voice", "en-GB-RyanNeural")
-        self._voice_hi     = "hi-IN-MadhurNeural"   # Indian Hindi male — natural accent
+        self._voice_hi     = getattr(settings, "hindi_voice", "hi-IN-MadhurNeural")   # Indian Hindi male — natural accent
 
         self._init_edge()
         if not self._use_edge:
@@ -87,15 +88,22 @@ class Speaker:
         """Non-blocking — queues text, prints to console."""
         if not text or not text.strip():
             return
-        text = _clean_for_speech(text)
-        if not text.strip():
-            return
-        print(f"[GHOST-141] {text}")
-        self.q.put(text.strip())
+        original = text.strip()
+        print("[GHOST-141] " + original.replace("\n", "\\n"))
+        spoken = _clean_for_speech(original)
+        if spoken.strip():
+            self.q.put(spoken.strip())
+
+    @property
+    def is_speaking(self):
+        return self.q.unfinished_tasks > 0
 
     def stop(self):
+        self._cancel_audio.set()
         while not self.q.empty():
-            try: self.q.get_nowait()
+            try:
+                self.q.get_nowait()
+                self.q.task_done()
             except Exception: break
 
     def stop_speaking(self):
@@ -107,95 +115,113 @@ class Speaker:
         while not self._stopped:
             try:
                 text = self.q.get(timeout=0.5)
-                self._speak(text)
+                try:
+                    self._cancel_audio.clear()
+                    self._speak(text)
+                finally:
+                    self.q.task_done()
             except queue.Empty:
                 continue
             except Exception as e:
                 print(f"[SPEAKER ERR] {e}")
 
     def _speak(self, text: str):
-        if self._use_edge:
-            self._speak_edge(text)
-        elif self._engine:
+        if self._use_edge and self._speak_edge(text):
+            return
+
+        if self._cancel_audio.is_set():
+            return
+        print("[SPEAKER] Switching to offline voice.")
+
+        if not self._engine:
+            self._init_pyttsx3()
+
+        if self._engine:
             self._speak_pyttsx3(text)
+        else:
+            print("[SPEAKER] Audio unavailable. Text response retained.")
 
     def _speak_edge(self, text: str):
-        """Auto-selects Hindi or English voice based on script detected."""
-        try:
-            import edge_tts, asyncio
+        import asyncio
+        import edge_tts
 
-            # Choose voice based on language
-            voice = self._voice_hi if _is_hindi(text) else self._voice_en
+        voice = self._voice_hi if _is_hindi(text) else self._voice_en
 
-            tmp      = tempfile.NamedTemporaryFile(suffix=".mp3", delete=False)
-            tmp_path = tmp.name
-            tmp.close()
-
-            async def _gen():
-                communicate = edge_tts.Communicate(text, voice)
-                await communicate.save(tmp_path)
+        for attempt in range(2):
+            if self._cancel_audio.is_set():
+                return True
+            tmp_path = None
 
             try:
-                loop = asyncio.get_event_loop()
-                if loop.is_closed(): raise RuntimeError
-                loop.run_until_complete(_gen())
-            except RuntimeError:
-                asyncio.run(_gen())
+                with tempfile.NamedTemporaryFile(
+                    suffix=".mp3", delete=False
+                ) as tmp:
+                    tmp_path = tmp.name
 
-            # Check file actually has content
-            if os.path.getsize(tmp_path) < 100:
-                raise ValueError("Empty audio file generated")
+                async def generate():
+                    speech = edge_tts.Communicate(text, voice)
+                    await asyncio.wait_for(
+                        speech.save(tmp_path), timeout=15
+                    )
 
-            self._play_mp3(tmp_path)
+                asyncio.run(generate())
 
-            try: os.unlink(tmp_path)
-            except Exception: pass
+                if os.path.getsize(tmp_path) < 100:
+                    raise ValueError("Empty audio response")
 
-        except Exception as e:
-            print(f"[SPEAKER] Edge-TTS error: {e}")
-            # Don't permanently fall back — just skip this utterance
-            # Edge-TTS will retry on next say() call
-            try: os.unlink(tmp_path)
-            except Exception: pass
+                if self._cancel_audio.is_set():
+                    return True
+                if self._play_mp3(tmp_path):
+                    return True
+                raise RuntimeError('Audio playback failed')
 
-    def _play_mp3(self, path: str):
-        # Method 1: pygame
+            except Exception as error:
+                print(
+                    f"[SPEAKER] Attempt {attempt + 1}/3 failed: "
+                    f"{type(error).__name__}"
+                )
+
+                if attempt < 1:
+                    time.sleep(0.5 * (attempt + 1))
+
+            finally:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
+
+        return False
+
+    def _play_mp3(self, path):
         try:
             import pygame
             pygame.mixer.init()
             pygame.mixer.music.load(path)
+
+            if self._cancel_audio.is_set():
+                return True
+
             pygame.mixer.music.play()
+
             while pygame.mixer.music.get_busy():
+                if self._cancel_audio.is_set():
+                    pygame.mixer.music.stop()
+                    break
                 time.sleep(0.05)
-            pygame.mixer.music.stop()
-            pygame.mixer.quit()
-            return
-        except Exception:
-            pass
 
-        # Method 2: playsound
-        try:
-            from playsound import playsound
-            playsound(path, block=True)
-            return
-        except Exception:
-            pass
+            return True
 
-        # Method 3: Windows PowerShell
-        try:
-            import subprocess
-            subprocess.run(
-                ["powershell", "-c",
-                 f"Add-Type -AssemblyName presentationCore; "
-                 f"$mp = [System.Windows.Media.MediaPlayer]::new(); "
-                 f"$mp.Open([uri]'{path}'); $mp.Play(); Start-Sleep 5"],
-                timeout=10, capture_output=True
-            )
-            return
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[AUDIO] Playback failed: {type(exc).__name__}")
+            return False
 
-        print("[SPEAKER] Could not play audio. Install pygame: pip install pygame")
+        finally:
+            try:
+                pygame.mixer.music.stop()
+                pygame.mixer.quit()
+            except Exception:
+                pass
 
     def _speak_pyttsx3(self, text: str):
         """pyttsx3 fallback — works for English only."""

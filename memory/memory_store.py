@@ -9,7 +9,7 @@ from collections import Counter
 class MemoryStore:
     def __init__(self, settings):
         self.settings  = settings
-        self.mem_dir   = os.path.expanduser("~/.ghost141")
+        self.mem_dir   = os.fspath(settings.memory_dir)
         self.mem_file  = os.path.join(self.mem_dir, "memory.json")
         self.freq_file = os.path.join(self.mem_dir, "frequencies.json")
         os.makedirs(self.mem_dir, exist_ok=True)
@@ -27,42 +27,50 @@ class MemoryStore:
         return {}
 
     def _save(self):
-        with open(self.mem_file, "w") as f:
-            json.dump(self.data, f, indent=2)
-        with open(self.freq_file, "w") as f:
-            json.dump(self.freqs, f, indent=2)
+        import tempfile
 
-    def store(self, key: str, value: str, silent: bool = False):
-        """Store a key-value pair. If key exists and value differs, ask for confirmation."""
+        for path, data in (
+            (self.mem_file, self.data),
+            (self.freq_file, self.freqs)
+        ):
+            fd, temporary = tempfile.mkstemp(dir=self.mem_dir)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(data, f, indent=2, ensure_ascii=True)
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
+
+    def store(self, key, value, silent=False):
         if not key or not value:
-            return
+            return False
+
         key = key.lower().strip()
         value = value.strip()
 
+        if not key or not value:
+            return False
+
         existing = self.data.get(key, {}).get("value", "")
 
-        # If same value already stored, skip silently
         if existing.lower() == value.lower():
-            return
+            return True
 
-        # If updating an existing key, confirm
-        if existing and not silent:
-            print(f"[MEMORY] '{key}' is currently: '{existing}'")
-            print(f"[MEMORY] Update to: '{value}'? (yes/no): ", end="", flush=True)
-            try:
-                ans = input().strip().lower()
-            except Exception:
-                ans = "yes"
-            if ans not in ("yes", "y", ""):
-                print(f"[MEMORY] Kept: {key} = {existing}")
-                return
+        if existing:
+            confirm = getattr(self, "confirm_update", None)
+            if silent or not confirm or not confirm(key, value):
+                print("[MEMORY] Update cancelled.")
+                return False
 
         self.data[key] = {
             "value": value,
             "saved_at": datetime.now().isoformat()
         }
+
         self._save()
-        print(f"[MEMORY] Stored: {key} = {value}")
+        print("[MEMORY] Fact saved.")
+        return True
 
     def recall(self, key: str) -> str:
         key = key.lower().strip()
@@ -75,25 +83,17 @@ class MemoryStore:
                 return v.get("value", "")
         return f"I don't have anything stored for '{key}'."
 
-    def forget(self, key: str):
-        k = key.lower().strip()
-        deleted = []
+    def forget(self, key):
+        key = key.lower().strip()
 
-        # Build prefix — e.g. "laptop_info" -> prefix "laptop"
-        prefix = k.split("_")[0]
+        if key not in self.data:
+            print("[MEMORY] Exact key not found.")
+            return False
 
-        # Delete ALL keys that start with this prefix
-        to_delete = [dk for dk in list(self.data.keys()) if dk == k or dk.startswith(prefix + "_") or dk == prefix]
-        for dk in to_delete:
-            del self.data[dk]
-            deleted.append(dk)
-
-        if deleted:
-            self._save()
-            for d in deleted:
-                print(f"[MEMORY] Forgotten: {d}")
-        else:
-            print(f"[MEMORY] Nothing found for: {key}")
+        del self.data[key]
+        self._save()
+        print("[MEMORY] Fact removed.")
+        return True
 
     def forget_all(self):
         """Wipe entire memory."""
@@ -101,35 +101,8 @@ class MemoryStore:
         self._save()
         print("[MEMORY] All memory cleared.")
 
-    def auto_learn(self, command: str):
-        """Extract facts from natural speech. Only runs if AI didn't already store them."""
-        command = command.strip()
-        cmd_lower = command.lower()
-        self.session_commands.append(cmd_lower)
-
-        # Frequency tracking
-        words = re.findall(r'\b\w+\b', cmd_lower)
-        for w in words:
-            self.freqs[w] = self.freqs.get(w, 0) + 1
-
-        # Only extract these specific high-confidence patterns
-        # Use silent=True so auto_learn never double-prompts
-        patterns = [
-            (r"\bmy name is ([A-Za-z]+)\b",                  "user_name"),
-            (r"\bcall me ([A-Za-z]+)\b",                     "user_name"),
-            (r"\bmy email is ([^\s]+@[^\s]+)\b",             "user_email"),
-            (r"\bmy browser is ([a-zA-Z]+)\b",               "browser"),
-        ]
-
-        for pattern, key in patterns:
-            m = re.search(pattern, command, re.IGNORECASE)
-            if m:
-                value = m.group(1).strip()
-                if value and len(value) > 1:
-                    # silent=True: auto_learn never prompts, AI step handles confirmation
-                    self.store(key, value, silent=True)
-
-        self._save()
+    def auto_learn(self, command):
+        return None
 
     def get_context_string(self) -> str:
         """Build memory context for AI prompt — clean and concise."""

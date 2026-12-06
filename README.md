@@ -1,159 +1,107 @@
-# 👻 GHOST-141 — Autonomous AI Laptop Controller
+# Ghost-141
 
-```
-  ██████  ██   ██  ██████  ███████ ████████       ██  ██  ██
- ██       ██   ██ ██    ██ ██         ██          ███████ ███
- ██   ███ ███████ ██    ██ ███████    ██    ████  ██   ██  ██
- ██    ██ ██   ██ ██    ██      ██    ██           ██  ██  ██
-  ██████  ██   ██  ██████  ███████    ██            ██ ██  ██
-```
+### AI-Powered Personal Desktop Assistant
 
-**Ghost-141** is an advanced AI-powered voice assistant that fully automates your laptop.
-Say `"Ghost-141"` as the wake word, speak your command, and watch it execute.
+Developed by Jatin Verma.
 
----
+Ghost-141 is a Python-based AI assistant designed to simplify
+everyday computer tasks through voice and natural-language commands.
+
+## Development Status
+
+This is an active development preview, not a production-ready release.
 
 ## Features
 
-| Category | Capabilities |
+- Professional PySide6 desktop interface
+- Groq-powered AI conversation
+- Whisper speech recognition
+- English and Hindi voice support
+- Individual user profiles
+- PIN authentication
+- Windows Credential Manager integration
+- Optional face recognition
+- Persistent personal memory
+- Application and system controls
+- Intelligent YouTube playback
+- Web search and file operations
+
+## Technology Stack
+
+| Component | Technology |
 |---|---|
-| **Voice** | Wake word detection, real-time STT, natural TTS output |
-| **Apps** | Open, close, focus any application |
-| **Web** | Search, browse, YouTube, email, news, weather |
-| **Files** | Create, read, move, delete, open files and folders |
-| **System** | Screenshot, volume, brightness, hotkeys, typing, clicking |
-| **Terminal** | Execute any shell command via voice |
-| **Memory** | Learns your preferences and patterns automatically |
-| **Automation** | Multi-step workflows (morning routine, etc.) |
+| Language | Python |
+| Desktop interface | PySide6 |
+| AI inference | Groq |
+| Speech recognition | Whisper |
+| Text-to-speech | Edge-TTS |
+| Credential storage | Windows Credential Manager |
+| Platform | Windows |
 
----
+## Requirements
 
-## Quick Start
+- Windows 10 or Windows 11
+- Python 3.12
+- Internet connection
+- Your own Groq API key
+- Microphone for voice commands
+- Webcam for optional face recognition
 
-### 1. Install dependencies
+## Installation
 
-```bash
-# Linux: Install PortAudio first
-sudo apt install portaudio19-dev python3-dev
+Open PowerShell and execute:
 
-# macOS
-brew install portaudio
+    git clone https://github.com/JatinVerma29/Ghost-141.git
+    cd Ghost-141
+    python -m venv .venv
+    .venv/Scripts/python.exe -m pip install -r requirements.txt
 
-# Install Python packages
-pip install -r requirements.txt
-```
+## Launch
 
-### 2. Set your API key
+    .venv/Scripts/python.exe launch_desktop.py
 
-```bash
-# Option A: environment variable
-export ANTHROPIC_API_KEY="sk-ant-..."
+Follow the first-run instructions to configure your profile
+and personal API credentials.
 
-# Option B: create ~/.ghost141/.env
-mkdir -p ~/.ghost141
-echo 'ANTHROPIC_API_KEY=sk-ant-...' > ~/.ghost141/.env
-```
+## Privacy and Security
 
-### 3. Run Ghost-141
+- Each user configures their own credentials.
+- Personal profiles are stored locally.
+- Credentials are managed through Windows Credential Manager.
+- Personal memory and biometric data must not be committed.
+- Developer diagnostics are not exposed in the normal interface.
+- Online AI and speech services may process user input.
+- Microphone capture may initialize after login.
+- Face recognition does not currently provide liveness detection.
+- Authentication is not a substitute for Windows account security.
 
-```bash
-python main.py
-```
+## Known Limitations
 
----
+- Voice recognition accuracy may vary.
+- AI response formatting requires further improvement.
+- File operation verification is under development.
+- Microphone and camera permission controls are under development.
+- Fresh-install compatibility requires further testing.
 
-## Voice Commands (Examples)
+## Development Roadmap
 
-```
-"Ghost-141, open Chrome and search for the latest news"
-"Ghost-141, play lo-fi music on YouTube"
-"Ghost-141, take a screenshot and save it to my desktop"
-"Ghost-141, open the Downloads folder"
-"Ghost-141, set volume to 50 percent"
-"Ghost-141, run the morning routine"
-"Ghost-141, type Hello World in the current window"
-"Ghost-141, remember I prefer dark mode"
-"Ghost-141, lock the screen"
-"Ghost-141, what's the weather in Mumbai?"
-```
+- Improved conversation formatting
+- Multiline message editor
+- Microphone permission and mute controls
+- Speaker mute and stop controls
+- Graphical face verification
+- Conversation export
+- Verified action execution
+- Standalone Windows installer
 
----
+## Developer
 
-## Project Structure
+Jatin Verma
 
-```
-ghost141/
-├── main.py                    # Entry point
-├── requirements.txt
-├── core/
-│   ├── brain.py               # AI command interpreter (Anthropic API)
-│   ├── voice_engine.py        # Wake word + STT (SpeechRecognition)
-│   └── speaker.py             # TTS output (pyttsx3)
-├── modules/
-│   ├── system_controller.py   # OS control: mouse, keyboard, screenshot
-│   ├── app_controller.py      # Application management
-│   ├── web_controller.py      # Web browsing and data extraction
-│   └── file_controller.py     # File system operations
-├── memory/
-│   └── memory_store.py        # Persistent JSON-based memory
-├── config/
-│   └── settings.py            # All configuration options
-└── logs/                      # Session logs (auto-created)
-```
+GitHub: https://github.com/JatinVerma29
 
----
+## Copyright
 
-## Memory System
+Copyright 2026 Jatin Verma.
 
-Ghost-141 automatically learns your patterns:
-- Detects preferences from commands ("I prefer...", "always use...")
-- Tracks command frequency
-- Stores data in `~/.ghost141/memory.json`
-- Injects context into every AI request
-
----
-
-## Customizing
-
-### Add a new app shortcut
-Edit `modules/app_controller.py → APP_MAP`:
-```python
-"myapp": {"Linux": "myapp", "Darwin": "open -a MyApp", "Windows": "start myapp"},
-```
-
-### Add an automation routine
-In `main.py` or directly via voice:
-```
-"Ghost-141, always open VS Code and terminal when I say start work mode"
-```
-
-### Change voice / speed
-Edit `config/settings.py`:
-```python
-voice_rate = 180    # Faster speech
-voice_volume = 0.8
-```
-
----
-
-## Safety
-
-- Destructive actions (delete files, shutdown) require **confirmation** by default
-- `pyautogui.FAILSAFE = True` — move mouse to top-left corner to abort automation
-- API key is **never** hardcoded — always loaded from environment
-
----
-
-## Troubleshooting
-
-| Issue | Fix |
-|---|---|
-| No microphone detected | Install `portaudio`: `sudo apt install portaudio19-dev` |
-| STT not working | Ensure internet connection (Google STT requires it) |
-| App not opening | Add it to `APP_MAP` in `app_controller.py` |
-| TTS silent | Check `pyttsx3` is installed; speaker volume is up |
-| API errors | Verify `ANTHROPIC_API_KEY` is set correctly |
-
----
-
-
+See COPYRIGHT.txt for additional information.
